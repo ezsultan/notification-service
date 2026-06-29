@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: email-service-rabbitmq
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ['CMD', 'rabbitmqctl', 'status']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - email-service-network
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: email-service-mailhog
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+    networks:
+      - email-service-network
+
+  email-service:
+    build:
+      context: .
+      target: development
+    container_name: email-service-app
+    ports:
+      - '3000:3000'
+    environment:
+      APP_ENV: dev
+      APP_NAME: email-service
+      APP_HOST: 0.0.0.0
+      APP_PORT: 3000
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      RABBITMQ_EXCHANGE: email.exchange
+      RABBITMQ_QUEUE: email.queue
+      RABBITMQ_ROUTING_KEY: notification.email.*
+      RABBITMQ_PREFETCH_COUNT: 10
+      RABBITMQ_RETRY_ATTEMPTS: 3
+      RABBITMQ_RETRY_DELAY: 1000
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      SMTP_USER: ''
+      SMTP_PASS: ''
+      SMTP_FROM: noreply@example.com
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - ./src:/usr/src/app/src
+      - ./templates:/usr/src/app/templates
+      - /usr/src/app/node_modules
+    command: npm run start:dev
+    networks:
+      - email-service-network
+
+networks:
+  email-service-network:
+    driver: bridge
+
+volumes:
+  rabbitmq_data:
+    driver: local
